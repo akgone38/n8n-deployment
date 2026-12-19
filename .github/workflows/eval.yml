@@ -16,7 +16,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Install dependencies
@@ -95,19 +95,21 @@ jobs:
               }
             }
 
+            const hasOutput = fs.existsSync(outFile);
             const hasFailure = res.status !== 0 || failedAssertions > 0 || failedTests > 0;
             if (hasFailure) {
-              const countForMsg = failedAssertions > 0 ? failedAssertions : Math.max(failedTests, 1);
+              const detail = hasOutput
+                ? `${failedAssertions > 0 ? failedAssertions : Math.max(failedTests, 1)} assertion(s) failed (${failedTests}/${totalTests || '?'} tests failed)`
+                : `execution error (exit code ${res.status})`;
               failures.push({
                 evalFile,
-                failedAssertions: countForMsg,
+                failedAssertions: failedAssertions > 0 ? failedAssertions : Math.max(failedTests, 1),
                 failedTests,
                 totalTests,
-                exitCode: res.status
+                exitCode: res.status,
+                detail
               });
-              summaryLines.push(
-                `- ❌ **${evalFile}**: ${countForMsg} assertion(s) failed (${failedTests}/${totalTests || '?'} tests failed)`
-              );
+              summaryLines.push(`- ❌ **${evalFile}**: ${detail}`);
             } else {
               summaryLines.push(`- ✅ **${evalFile}**: all ${totalTests} test(s) passed`);
             }
@@ -121,7 +123,7 @@ jobs:
             `failed=${failures.length > 0 ? 'true' : 'false'}`,
             'failure_report<<EOF_REPORT',
             failures
-              .map((f) => `- ${f.evalFile}: ${f.failedAssertions} assertion(s) failed (${f.failedTests}/${f.totalTests || '?'} tests failed)`)
+              .map((f) => `- ${f.evalFile}: ${f.detail}`)
               .join('\n'),
             'EOF_REPORT'
           ];
