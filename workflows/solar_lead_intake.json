@@ -30,7 +30,7 @@
         "messages": {
           "values": [
             {
-              "content": "=Score this solar lead from 1-10 and return JSON with: score, recommended_action (human_sales/automated_nurture/deep_research), and reasoning. Routing rules: choose human_sales for high-bill owned properties ready for sales outreach, automated_nurture for low-bill or renter/non-owner leads, and deep_research when key data (such as monthly_bill or property ownership/suitability) is missing/unknown or requires commercial/multi-stakeholder verification before outreach. Lead data: {{ JSON.stringify($json.body ?? $json) }}"
+              "content": "=Score this solar lead from 1-10 and return JSON with: score, recommended_action (human_sales/automated_nurture/deep_research), and reasoning. Routing rules: choose human_sales for high-bill residential properties (such as independent_house or villa) unless marked as rented/tenant; choose automated_nurture for low-bill or renter/tenant leads (such as rented_apartment or condo_tenant); choose deep_research when monthly_bill is missing/unknown, property_type is ambiguous/unknown, or commercial/multi-stakeholder verification is required before outreach. Lead data: {{ JSON.stringify($json.body ?? $json) }}"
             }
           ]
         },
