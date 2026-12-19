@@ -1,0 +1,157 @@
+name: Promptfoo Evals
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  run-evals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run all Promptfoo evals
+        id: run_evals
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PROMPTFOO_DISABLE_TELEMETRY: "1"
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const { spawnSync } = require('child_process');
+
+          const evalDir = path.join(process.cwd(), 'tests', 'evals');
+          if (!fs.existsSync(evalDir)) {
+            console.error(`Eval directory not found: ${evalDir}`);
+            process.exit(1);
+          }
+
+          const evalFiles = fs
+            .readdirSync(evalDir)
+            .filter((f) => /\.(ya?ml)$/i.test(f))
+            .sort()
+            .map((f) => path.join('tests', 'evals', f));
+
+          if (evalFiles.length === 0) {
+            console.error('No Promptfoo eval files found in tests/evals/');
+            process.exit(1);
+          }
+
+          const failures = [];
+          const summaryLines = ['## Promptfoo Eval Results', ''];
+
+          for (const evalFile of evalFiles) {
+            const outFile = `/tmp/promptfoo-${path.basename(evalFile)}.json`;
+            console.log(`\n=== Running ${evalFile} ===`);
+
+            const res = spawnSync(
+              'npx',
+              ['promptfoo', 'eval', '--no-cache', '-c', evalFile, '-o', outFile],
+              { stdio: 'inherit', env: process.env }
+            );
+
+            let failedAssertions = 0;
+            let failedTests = 0;
+            let totalTests = 0;
+
+            if (fs.existsSync(outFile)) {
+              try {
+                const data = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+                const resultsObj = data.results || {};
+                const rows = Array.isArray(resultsObj.results) ? resultsObj.results : [];
+                totalTests = rows.length;
+
+                for (const row of rows) {
+                  const components = row?.gradingResult?.componentResults;
+                  if (Array.isArray(components) && components.length > 0) {
+                    failedAssertions += components.filter((c) => !c.pass).length;
+                  } else if (!row.success) {
+                    failedAssertions += 1;
+                  }
+                  if (!row.success) {
+                    failedTests += 1;
+                  }
+                }
+
+                const stats = resultsObj.stats || {};
+                if (failedTests === 0 && ((stats.failures || 0) + (stats.errors || 0) > 0)) {
+                  failedTests = (stats.failures || 0) + (stats.errors || 0);
+                }
+              } catch (err) {
+                console.error(`Failed to parse output JSON for ${evalFile}:`, err);
+              }
+            }
+
+            const hasFailure = res.status !== 0 || failedAssertions > 0 || failedTests > 0;
+            if (hasFailure) {
+              const countForMsg = failedAssertions > 0 ? failedAssertions : Math.max(failedTests, 1);
+              failures.push({
+                evalFile,
+                failedAssertions: countForMsg,
+                failedTests,
+                totalTests,
+                exitCode: res.status
+              });
+              summaryLines.push(
+                `- ❌ **${evalFile}**: ${countForMsg} assertion(s) failed (${failedTests}/${totalTests || '?'} tests failed)`
+              );
+            } else {
+              summaryLines.push(`- ✅ **${evalFile}**: all ${totalTests} test(s) passed`);
+            }
+          }
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryLines.join('\n') + '\n');
+          }
+
+          const outputLines = [
+            `failed=${failures.length > 0 ? 'true' : 'false'}`,
+            'failure_report<<EOF_REPORT',
+            failures
+              .map((f) => `- ${f.evalFile}: ${f.failedAssertions} assertion(s) failed (${f.failedTests}/${f.totalTests || '?'} tests failed)`)
+              .join('\n'),
+            'EOF_REPORT'
+          ];
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, outputLines.join('\n') + '\n');
+          EOF
+
+      - name: Send failure email
+        if: steps.run_evals.outputs.failed == 'true'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: "Promptfoo Evals Failed: ${{ github.repository }} (${{ github.ref_name }})"
+          to: ${{ secrets.MAIL_TO }}
+          from: "GitHub Actions <${{ secrets.MAIL_USERNAME }}>"
+          body: |
+            Promptfoo eval assertions failed on ${{ github.repository }}@${{ github.ref_name }}.
+
+            Failed evals:
+            ${{ steps.run_evals.outputs.failure_report }}
+
+            Commit: ${{ github.sha }}
+            Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      - name: Block deployment on eval failure
+        if: steps.run_evals.outputs.failed == 'true'
+        run: |
+          echo "Promptfoo eval assertion(s) failed. Blocking deployment."
+          exit 1
+

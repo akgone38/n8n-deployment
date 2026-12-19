@@ -1,0 +1,554 @@
+{
+  "name": "Solar Lead Qualifier & Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "solar-lead-qualifier",
+        "options": {}
+      },
+      "id": "e1a2b3c4-1111-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "e1a2b3c4-1111-4000-8000-000000000101"
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Score this solar lead from 1-10 and return JSON with: score, recommended_action (human_sales/automated_nurture/deep_research), and reasoning. Routing rules: choose human_sales for high-bill owned properties ready for sales outreach, automated_nurture for low-bill or renter/non-owner leads, and deep_research when key data (such as monthly_bill or property ownership/suitability) is missing/unknown or requires commercial/multi-stakeholder verification before outreach. Lead data: {{ JSON.stringify($json.body ?? $json) }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {}
+      },
+      "id": "e1a2b3c4-2222-4000-8000-000000000002",
+      "name": "Google Gemini",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        480,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REPLACE_WITH_GOOGLE_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "router_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "agent_id",
+              "fieldValue": "solar_qualifier"
+            },
+            {
+              "fieldId": "platform",
+              "fieldValue": "n8n"
+            },
+            {
+              "fieldId": "decision",
+              "fieldValue": "={{ (() => { const raw = $json.content?.parts?.[0]?.text ?? $json.output ?? $json; const parsed = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; return parsed.recommended_action; })() }}"
+            },
+            {
+              "fieldId": "confidence",
+              "fieldValue": "={{ (() => { const raw = $json.content?.parts?.[0]?.text ?? $json.output ?? $json; const parsed = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; return Number(parsed.score) / 10; })() }}"
+            },
+            {
+              "fieldId": "outcome",
+              "fieldValue": "pending"
+            }
+          ]
+        }
+      },
+      "id": "e1a2b3c4-3333-4000-8000-000000000003",
+      "name": "Log Decision to Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-human-sales",
+                    "leftValue": "={{ $json.decision ?? (() => { const raw = $('Google Gemini').item.json.content?.parts?.[0]?.text ?? $('Google Gemini').item.json.output ?? $('Google Gemini').item.json; const parsed = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; return parsed.recommended_action; })() }}",
+                    "rightValue": "human_sales",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "human_sales"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-automated-nurture",
+                    "leftValue": "={{ $json.decision ?? (() => { const raw = $('Google Gemini').item.json.content?.parts?.[0]?.text ?? $('Google Gemini').item.json.output ?? $('Google Gemini').item.json; const parsed = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; return parsed.recommended_action; })() }}",
+                    "rightValue": "automated_nurture",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "automated_nurture"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-deep-research",
+                    "leftValue": "={{ $json.decision ?? (() => { const raw = $('Google Gemini').item.json.content?.parts?.[0]?.text ?? $('Google Gemini').item.json.output ?? $('Google Gemini').item.json; const parsed = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; return parsed.recommended_action; })() }}",
+                    "rightValue": "deep_research",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "deep_research"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "id": "e1a2b3c4-4444-4000-8000-000000000004",
+      "name": "Route by Recommended Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.com/webhooks/human-sales",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ log_id: $json.id, lead: $('Webhook').item.json.body ?? $('Webhook').item.json, evaluation: (() => { const raw = $('Google Gemini').item.json.content?.parts?.[0]?.text ?? $('Google Gemini').item.json.output ?? $('Google Gemini').item.json; return typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; })() }) }}",
+        "options": {}
+      },
+      "id": "e1a2b3c4-5555-4000-8000-000000000005",
+      "name": "POST to Human Sales Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.com/webhooks/automated-nurture",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ log_id: $json.id, lead: $('Webhook').item.json.body ?? $('Webhook').item.json, evaluation: (() => { const raw = $('Google Gemini').item.json.content?.parts?.[0]?.text ?? $('Google Gemini').item.json.output ?? $('Google Gemini').item.json; return typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; })() }) }}",
+        "options": {}
+      },
+      "id": "e1a2b3c4-6666-4000-8000-000000000006",
+      "name": "POST to Automated Nurture Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.com/webhooks/deep-research",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ log_id: $json.id, lead: $('Webhook').item.json.body ?? $('Webhook').item.json, evaluation: (() => { const raw = $('Google Gemini').item.json.content?.parts?.[0]?.text ?? $('Google Gemini').item.json.output ?? $('Google Gemini').item.json; return typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim()) : raw; })() }) }}",
+        "options": {}
+      },
+      "id": "e1a2b3c4-7777-4000-8000-000000000007",
+      "name": "POST to Deep Research Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "router_logs",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Log Decision to Supabase').item.json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "outcome",
+              "fieldValue": "success"
+            }
+          ]
+        }
+      },
+      "id": "e1a2b3c4-8888-4000-8000-000000000008",
+      "name": "Log Human Sales Outcome",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1480,
+        120
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "router_logs",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Log Decision to Supabase').item.json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "outcome",
+              "fieldValue": "success"
+            }
+          ]
+        }
+      },
+      "id": "e1a2b3c4-9999-4000-8000-000000000009",
+      "name": "Log Automated Nurture Outcome",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1480,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "tableId": "router_logs",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Log Decision to Supabase').item.json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "outcome",
+              "fieldValue": "success"
+            }
+          ]
+        }
+      },
+      "id": "e1a2b3c4-aaaa-4000-8000-000000000010",
+      "name": "Log Deep Research Outcome",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1480,
+        480
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "router_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "agent_id",
+              "fieldValue": "solar_qualifier"
+            },
+            {
+              "fieldId": "platform",
+              "fieldValue": "n8n"
+            },
+            {
+              "fieldId": "decision",
+              "fieldValue": "automated_nurture"
+            },
+            {
+              "fieldId": "confidence",
+              "fieldValue": 0
+            },
+            {
+              "fieldId": "outcome",
+              "fieldValue": "error"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.error?.message ?? $json.error ?? $json.message ?? 'Google Gemini execution failed' }}"
+            }
+          ]
+        }
+      },
+      "id": "e1a2b3c4-bbbb-4000-8000-000000000011",
+      "name": "Log Gemini Error to Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        720,
+        560
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "REPLACE_WITH_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.com/webhooks/automated-nurture",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ log_id: $json.id, fallback: true, reason: 'gemini_error_fallback', lead: $('Webhook').item.json.body ?? $('Webhook').item.json }) }}",
+        "options": {}
+      },
+      "id": "e1a2b3c4-cccc-4000-8000-000000000012",
+      "name": "Fallback POST to Nurture Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        560
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Google Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini": {
+      "main": [
+        [
+          {
+            "node": "Log Decision to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Gemini Error to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Gemini Error to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Fallback POST to Nurture Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Decision to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Route by Recommended Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Recommended Action": {
+      "main": [
+        [
+          {
+            "node": "POST to Human Sales Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "POST to Automated Nurture Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "POST to Deep Research Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to Human Sales Webhook": {
+      "main": [
+        [
+          {
+            "node": "Log Human Sales Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to Automated Nurture Webhook": {
+      "main": [
+        [
+          {
+            "node": "Log Automated Nurture Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to Deep Research Webhook": {
+      "main": [ 
+        [
+          {
+            "node": "Log Deep Research Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "c0LRQNEMTZGVQmEl"
+  },
+  "versionId": "e1a2b3c4-0000-4000-8000-000000000000",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
+

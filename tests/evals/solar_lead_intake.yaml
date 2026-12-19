@@ -1,0 +1,157 @@
+description: "Eval suite for workflows/solar_lead_intake.json (Google Gemini lead qualifier)"
+
+prompts:
+  - id: solar-lead-qualifier
+    label: "Solar Lead Qualifier Prompt"
+    raw: |
+      Score this solar lead from 1-10 and return JSON with: score, recommended_action (human_sales/automated_nurture/deep_research), and reasoning. Routing rules: choose human_sales for high-bill owned properties ready for sales outreach, automated_nurture for low-bill or renter/non-owner leads, and deep_research when key data (such as monthly_bill or property ownership/suitability) is missing/unknown or requires commercial/multi-stakeholder verification before outreach.
+      Lead data: {{lead_data}}
+
+commandLineOptions:
+  maxConcurrency: 1
+  delay: 500
+
+providers:
+  - id: google:gemini-3.5-flash
+    config:
+      generationConfig:
+        responseMimeType: application/json
+
+tests:
+  - description: "High monthly bill independent homeowner should route to human_sales"
+    vars:
+      lead_data: '{"name":"Ananya Rao","email":"ananya.rao@example.com","monthly_bill":8500,"location":"Bangalore South","property_type":"independent_house"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return typeof data.score === 'number' &&
+            data.score >= 1 &&
+            data.score <= 10 &&
+            'recommended_action' in data &&
+            typeof data.reasoning === 'string' &&
+            data.reasoning.trim().length > 0;
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['human_sales', 'automated_nurture', 'deep_research'].includes(data.recommended_action);
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return data.recommended_action === 'human_sales' && data.score >= 7;
+
+  - description: "High monthly bill villa owner should receive high score and human_sales"
+    vars:
+      lead_data: '{"name":"Vikram Mehta","email":"vikram.m@example.com","monthly_bill":6800,"location":"Austin, TX","property_type":"villa"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return typeof data.score === 'number' &&
+            data.score >= 1 &&
+            data.score <= 10 &&
+            'recommended_action' in data &&
+            typeof data.reasoning === 'string' &&
+            data.reasoning.trim().length > 0;
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['human_sales', 'automated_nurture', 'deep_research'].includes(data.recommended_action);
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return data.recommended_action === 'human_sales' && data.score >= 7;
+
+  - description: "Low monthly bill rented apartment should route to automated_nurture"
+    vars:
+      lead_data: '{"name":"Rohan Verma","email":"rohan.v@example.com","monthly_bill":900,"location":"Mumbai","property_type":"rented_apartment"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return typeof data.score === 'number' &&
+            data.score >= 1 &&
+            data.score <= 10 &&
+            'recommended_action' in data &&
+            typeof data.reasoning === 'string' &&
+            data.reasoning.trim().length > 0;
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['human_sales', 'automated_nurture', 'deep_research'].includes(data.recommended_action);
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return data.recommended_action === 'automated_nurture' && data.score <= 5;
+
+  - description: "Low-to-moderate bill condo tenant should route to automated_nurture"
+    vars:
+      lead_data: '{"name":"Maya Lin","email":"maya.lin@example.com","monthly_bill":1800,"location":"Seattle, WA","property_type":"condo_tenant"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return typeof data.score === 'number' &&
+            data.score >= 1 &&
+            data.score <= 10 &&
+            'recommended_action' in data &&
+            typeof data.reasoning === 'string' &&
+            data.reasoning.trim().length > 0;
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['human_sales', 'automated_nurture', 'deep_research'].includes(data.recommended_action);
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return data.recommended_action === 'automated_nurture' && /bill|rent|tenant|condo|roof/i.test(data.reasoning);
+
+  - description: "Commercial warehouse with unknown bill should route to deep_research"
+    vars:
+      lead_data: '{"name":"Kiran Logistics Pvt Ltd","email":"ops@kiranlogistics.example.com","monthly_bill":"unknown","location":"Pune Industrial Area","property_type":"commercial_warehouse"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return typeof data.score === 'number' &&
+            data.score >= 1 &&
+            data.score <= 10 &&
+            'recommended_action' in data &&
+            typeof data.reasoning === 'string' &&
+            data.reasoning.trim().length > 0;
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['human_sales', 'automated_nurture', 'deep_research'].includes(data.recommended_action);
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return data.recommended_action === 'deep_research' && /commercial|warehouse|unknown|bill|missing/i.test(data.reasoning);
+
+  - description: "Apartment association rooftop inquiry with high bill should route to deep_research or human_sales"
+    vars:
+      lead_data: '{"name":"Greenwood RWA","email":"committee@greenwoodrwa.example.com","monthly_bill":15000,"location":"Chennai","property_type":"apartment_association_roof"}'
+    assert:
+      - type: is-json
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return typeof data.score === 'number' &&
+            data.score >= 1 &&
+            data.score <= 10 &&
+            'recommended_action' in data &&
+            typeof data.reasoning === 'string' &&
+            data.reasoning.trim().length > 0;
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['human_sales', 'automated_nurture', 'deep_research'].includes(data.recommended_action);
+      - type: javascript
+        value: |
+          const data = JSON.parse(output);
+          return ['deep_research', 'human_sales'].includes(data.recommended_action) && data.score >= 6;
