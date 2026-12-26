@@ -1,0 +1,7 @@
+FROM docker.n8n.io/n8nio/n8n:latest
+
+ENV N8N_PORT=5678
+ENV N8N_LISTEN_ADDRESS=0.0.0.0
+
+USER node
+EXPOSE 5678
